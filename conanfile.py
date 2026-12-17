@@ -1,53 +1,56 @@
 from conan import ConanFile
-from conan.tools.cmake import CMakeToolchain, CMake, cmake_layout, CMakeDeps
+from conan.tools.build import check_min_cppstd
+from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 
 
 class IniFileRecipe(ConanFile):
     name = "ini_file"
-    version = "1.0.0"
-    package_type = "library"
+    version = "2.0.0"
+    package_type = "header-library"
 
     author = "Vladislav Somov somovva@gmail.com"
-    description = "A modern C++ header-only INI file library with advanced features"
-    topics = ("ini", "parser", "library", "class", "configuration", "cplusplus", "header-only")
+    description = "A modern C++20 header-only INI file library"
+    topics = ("ini", "parser", "configuration", "cplusplus", "header-only")
 
     settings = "os", "compiler", "build_type", "arch"
-    options = {"shared": [True, False], "fPIC": [True, False]}
-    default_options = {"shared": False, "fPIC": True}
+    exports_sources = "CMakeLists.txt", "include/*", "tests/*"
+    no_copy_source = True
 
-    exports_sources = "CMakeLists.txt", "src/*", "tests/*"
+    @property
+    def _tests_enabled(self):
+        return not self.conf.get("tools.build:skip_test", default=False)
 
-    def config_options(self):
-        if self.settings.os == "Windows":
-            self.options.rm_safe("fPIC")
+    def validate(self):
+        check_min_cppstd(self, 20)
 
-    def configure(self):
-        if self.options.shared:
-            self.options.rm_safe("fPIC")
+    def build_requirements(self):
+        if self._tests_enabled:
+            self.test_requires("gtest/1.16.0")
 
     def layout(self):
         cmake_layout(self)
 
-    def requirements(self) -> None:
-        self.requires("gtest/1.16.0")
-
     def generate(self):
-        deps = CMakeDeps(self)
-        deps.generate()
-        tc = CMakeToolchain(self)
-        tc.generate()
+        CMakeDeps(self).generate()
+        toolchain = CMakeToolchain(self)
+        toolchain.variables["INI_FILE_BUILD_TESTS"] = self._tests_enabled
+        toolchain.generate()
 
     def build(self):
         cmake = CMake(self)
         cmake.configure()
         cmake.build()
-        cmake.test()
+        if self._tests_enabled:
+            cmake.test()
 
     def package(self):
-        cmake = CMake(self)
-        cmake.install()
+        CMake(self).install()
+
+    def package_id(self):
+        self.info.clear()
 
     def package_info(self):
-        self.cpp_info.includedirs = ["src"]
+        self.cpp_info.set_property("cmake_file_name", "ini_file")
+        self.cpp_info.set_property("cmake_target_name", "ini_file::ini_file")
         self.cpp_info.bindirs = []
         self.cpp_info.libdirs = []
