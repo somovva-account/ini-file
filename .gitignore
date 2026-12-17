@@ -1,0 +1,5 @@
+build/
+test_package/build/
+.vscode/
+CMakeUserPresets.json
+*.ini.tmp
