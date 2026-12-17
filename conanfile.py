@@ -5,15 +5,16 @@ from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 
 class IniFileRecipe(ConanFile):
     name = "ini_file"
-    version = "2.0.0"
+    version = "1.0.0"
     package_type = "header-library"
+    license = "LicenseRef-ini-file"
 
     author = "Vladislav Somov somovva@gmail.com"
     description = "A modern C++20 header-only INI file library"
     topics = ("ini", "parser", "configuration", "cplusplus", "header-only")
 
     settings = "os", "compiler", "build_type", "arch"
-    exports_sources = "CMakeLists.txt", "include/*", "tests/*"
+    exports_sources = "CMakeLists.txt", "LICENSE", "include/*", "tests/*"
     no_copy_source = True
 
     @property

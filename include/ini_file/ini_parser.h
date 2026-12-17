@@ -1,21 +1,39 @@
 #pragma once
 
+#include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <istream>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "ini_file/ini_document.h"
+#include "ini_file/ini_syntax.h"
 
 namespace ini_file {
 
-/// Настройки разбора INI-текста.
+/// Что делать, когда секция или параметр встречаются в файле повторно.
+enum class DuplicatePolicy {
+    FirstWins,  ///< Действует первое вхождение; повторная секция и повторный параметр пропускаются.
+    LastWins,   ///< Повторный параметр заменяет прежний; повторная секция дополняет прежнюю.
+};
+
+/**
+ * @brief Настройки разбора INI-текста.
+ * @details Значения по умолчанию воспроизводят правила Windows
+ * (`GetPrivateProfileString`): комментарий — только строка с `;`, комментариев
+ * в конце строки нет, параметры до первой секции не читаются, при повторах
+ * действует первое вхождение.
+ */
 struct ParseOptions {
-    /// Отбрасывать комментарий в конце строки: `;` или `#`, перед которым стоит
-    /// пробел или табуляция.
+    /// Отбрасывать комментарий в конце строки параметра: маркер комментария после пробела или табуляции.
     bool allow_inline_comments = false;
+    /// Считать маркером комментария не только `;`, но и `#`.
+    bool hash_comments = false;
+    /// Читать параметры до первой `[секции]`; иначе такие строки пропускаются, как в Windows API.
+    bool accept_parameters_outside_sections = false;
+    DuplicatePolicy duplicates = DuplicatePolicy::FirstWins;
 };
 
 /// Строка, которую разбор не смог интерпретировать и пропустил.
@@ -31,121 +49,169 @@ struct ParseIssue {
 /// Результат разбора INI-текста.
 struct ParseResult {
     IniDocument document;
-    std::vector<ParseIssue>
-        issues;  ///< Пропущенные строки в порядке следования в тексте.
+    std::vector<ParseIssue> issues;  ///< Пропущенные строки в порядке следования в тексте.
 };
 
 namespace detail {
 
 inline constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
-inline constexpr std::string_view kBlanks = " \t\r\n";
-
-inline std::string_view trim(std::string_view text) {
-    const auto first = text.find_first_not_of(kBlanks);
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    const auto last = text.find_last_not_of(kBlanks);
-    return text.substr(first, last - first + 1);
+inline bool starts_comment(char c, const ParseOptions& options) {
+    return c == ';' || (options.hash_comments && c == '#');
 }
 
-/// Отбрасывает комментарий, начинающийся с `;` или `#` после пробела или
-/// табуляции.
-inline std::string_view strip_inline_comment(std::string_view line) {
-    for (std::size_t i = 1; i < line.size(); ++i) {
-        const bool starts_comment = line[i] == ';' || line[i] == '#';
-        const bool after_blank = line[i - 1] == ' ' || line[i - 1] == '\t';
-        if (starts_comment && after_blank) {
-            return line.substr(0, i);
+/**
+ * @brief Отбрасывает комментарий в конце значения.
+ * @details Комментарий начинается с маркера, перед которым стоит пробел или
+ * табуляция. Если значение открывается кавычкой, поиск маркера начинается
+ * после закрывающей кавычки.
+ */
+inline std::string_view strip_inline_comment(std::string_view value, const ParseOptions& options) {
+    std::size_t start = 1;
+    const std::string_view significant = value.substr(std::min(value.find_first_not_of(" \t"), value.size()));
+    if (!significant.empty() && ini_file::detail::is_quote(significant.front())) {
+        const auto closing = significant.find(significant.front(), 1);
+        if (closing != std::string_view::npos) {
+            start = static_cast<std::size_t>(significant.data() - value.data()) + closing + 1;
         }
     }
-    return line;
+    for (std::size_t i = start; i < value.size(); ++i) {
+        if (starts_comment(value[i], options) && ini_file::detail::is_blank(value[i - 1])) {
+            return value.substr(0, i);
+        }
+    }
+    return value;
 }
 
-inline bool is_comment_line(std::string_view line) {
-    return line.front() == ';' || line.front() == '#';
+/// Читает поток до конца; признак `bad` потока сохраняется для вызывающего.
+inline std::string read_all(std::istream& input) {
+    std::string text;
+    char chunk[4096];
+    while (input.read(chunk, sizeof(chunk)) || input.gcount() > 0) {
+        text.append(chunk, static_cast<std::size_t>(input.gcount()));
+    }
+    return text;
+}
+
+/// Выделяет первую строку текста; конец строки — `\n`, `\r\n` или одиночный `\r`.
+inline std::string_view take_line(std::string_view& text) {
+    const auto end = text.find_first_of("\r\n");
+    if (end == std::string_view::npos) {
+        const std::string_view line = text;
+        text = {};
+        return line;
+    }
+    const std::string_view line = text.substr(0, end);
+    const bool crlf = text[end] == '\r' && end + 1 < text.size() && text[end + 1] == '\n';
+    text.remove_prefix(end + (crlf ? 2 : 1));
+    return line;
 }
 
 }  // namespace detail
 
 /**
- * @brief Разбирает INI-текст из потока.
- * @details Правила разбора:
- * - строка, начинающаяся с `;` или `#`, и пустая строка пропускаются;
- * - `[имя]` начинает секцию; параметры до первой секции лежат вне секций;
- * - строка `имя=значение` делится по первому `=`; пробелы вокруг имени,
- * значения и имени секции отбрасываются, значение может содержать `=`;
- * - повторный параметр заменяет предыдущий, повторная секция дополняет прежнюю;
- * - ведущий BOM UTF-8 и `\r` перед концом строки игнорируются;
- * - длина имён и значений не ограничена.
+ * @brief Разбирает INI-текст.
+ * @details Правила разбора (при `ParseOptions` по умолчанию совпадают с Windows):
+ * - концом строки служит `\n`, `\r\n` или одиночный `\r`; ведущий BOM UTF-8 игнорируется;
+ * - строка, начинающаяся с `;` (после пробелов), и пустая строка пропускаются;
+ * - `[имя]` начинает секцию; текст после первой `]` на той же строке игнорируется;
+ * - параметры до первой секции игнорируются, если не задано
+ *   `accept_parameters_outside_sections`;
+ * - строка `имя=значение` делится по первому `=`; пробелы и табуляции вокруг имени, значения
+ *   и имени секции отбрасываются; значение может содержать `=`;
+ * - одна пара одинаковых кавычек (`"` или `'`), обрамляющая значение, снимается;
+ * - имена сравниваются без учёта регистра ASCII-букв; длина имён и значений не ограничена.
  *
- * Строка, не являющаяся комментарием, секцией или параметром, пропускается и
- * попадает в `ParseResult::issues` с номером строки.
- * @param input Поток с текстом; читается до конца.
+ * Строка, которую нельзя прочитать как комментарий, секцию или параметр, а также
+ * повтор, отброшенный по `ParseOptions::duplicates`, пропускается и попадает в
+ * `ParseResult::issues` с номером строки.
+ * @param text Текст файла.
  * @param options Настройки разбора.
  * @return Документ и список пропущенных строк.
  */
-inline ParseResult parse_ini(std::istream& input,
-                             const ParseOptions& options = {}) {
+inline ParseResult parse_ini(std::string_view text, const ParseOptions& options = {}) {
     ParseResult result;
     std::string current_section;
-    std::string raw_line;
+    bool skip_section_body = false;
     std::size_t line_number = 0;
 
-    while (std::getline(input, raw_line)) {
+    if (text.substr(0, detail::kUtf8Bom.size()) == detail::kUtf8Bom) {
+        text.remove_prefix(detail::kUtf8Bom.size());
+    }
+
+    while (!text.empty()) {
+        std::string_view line = detail::trim(detail::take_line(text));
         ++line_number;
-        std::string_view line = raw_line;
-        if (line_number == 1 &&
-            line.substr(0, detail::kUtf8Bom.size()) == detail::kUtf8Bom) {
-            line.remove_prefix(detail::kUtf8Bom.size());
-        }
-        line = detail::trim(line);
-        if (line.empty() || detail::is_comment_line(line)) {
+        if (line.empty() || detail::starts_comment(line.front(), options)) {
             continue;
-        }
-        if (options.allow_inline_comments) {
-            line = detail::trim(detail::strip_inline_comment(line));
         }
 
         if (line.front() == '[') {
-            if (line.back() != ']') {
-                result.issues.push_back(
-                    {line_number, "malformed section header"});
+            const auto closing = line.find(']');
+            if (closing == std::string_view::npos) {
+                result.issues.push_back({line_number, "malformed section header"});
                 continue;
             }
-            const std::string_view name =
-                detail::trim(line.substr(1, line.size() - 2));
-            if (!result.document.add_section(name)) {
+            const std::string_view name = detail::trim(line.substr(1, closing - 1));
+            if (!is_valid_section_name(name)) {
                 result.issues.push_back({line_number, "invalid section name"});
+                skip_section_body = true;
                 continue;
             }
+            if (options.duplicates == DuplicatePolicy::FirstWins &&
+                result.document.has_section(name)) {
+                result.issues.push_back({line_number, "duplicate section ignored"});
+                skip_section_body = true;
+                continue;
+            }
+            result.document.add_section(name);
             current_section = std::string(name);
+            skip_section_body = false;
             continue;
         }
 
+        if (skip_section_body) {
+            continue;
+        }
         const auto equals = line.find('=');
         if (equals == std::string_view::npos) {
             result.issues.push_back({line_number, "missing '=' in parameter"});
             continue;
         }
+        if (current_section.empty() && !options.accept_parameters_outside_sections) {
+            result.issues.push_back({line_number, "parameter outside section ignored"});
+            continue;
+        }
         const std::string_view name = detail::trim(line.substr(0, equals));
-        const std::string_view value = detail::trim(line.substr(equals + 1));
         if (name.empty()) {
             result.issues.push_back({line_number, "empty parameter name"});
             continue;
         }
-        if (!result.document.set_value(current_section, name, value)) {
-            result.issues.push_back({line_number, "invalid parameter"});
+        if (options.duplicates == DuplicatePolicy::FirstWins &&
+            result.document.has_parameter(current_section, name)) {
+            result.issues.push_back({line_number, "duplicate parameter ignored"});
+            continue;
         }
+        std::string_view raw_value = line.substr(equals + 1);
+        if (options.allow_inline_comments) {
+            raw_value = detail::strip_inline_comment(raw_value, options);
+        }
+        const std::string_view value =
+            ini_file::detail::unquote(detail::trim(raw_value));
+
+        // Секция, имя и значение уже обрезаны и разобраны выше: отказ невозможен.
+        const bool stored = result.document.set_value(current_section, name, value);
+        assert(stored);
+        static_cast<void>(stored);
     }
     return result;
 }
 
-/// Разбирает INI-текст из строки; правила разбора — см. перегрузку для потока.
-inline ParseResult parse_ini(std::string_view text,
-                             const ParseOptions& options = {}) {
-    std::istringstream input{std::string(text)};
-    return parse_ini(input, options);
+/**
+ * @brief Читает поток до конца и разбирает его как INI-текст.
+ * @details Ошибку чтения вызывающий определяет по `input.bad()`.
+ */
+inline ParseResult parse_ini(std::istream& input, const ParseOptions& options = {}) {
+    return parse_ini(detail::read_all(input), options);
 }
 
 }  // namespace ini_file

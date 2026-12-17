@@ -24,7 +24,8 @@ using ::testing::Pair;
 enum class Mode { Fast = 1, Safe = 2 };
 
 constexpr char kSampleContent[] = R"(
-# Parameters outside sections
+; Sample sections (Windows INI: parameters only inside [section])
+[globals]
 global_param1 = global_value1
 global.param2 = 42
 
@@ -162,25 +163,26 @@ TEST_F(IniFileTest, ConstructorShouldLeaveObjectNotLoadedWhenFileDoesNotExist) {
 
 TEST_F(IniFileTest, ConstructorShouldApplyParseOptionsWhenOptionsAreGiven) {
     // Arrange
-    const auto path = directory_.WriteFile("inline.ini", "a=b ; comment\n");
+    const auto path =
+        directory_.WriteFile("inline.ini", "[s]\na=b ; comment\n");
 
     // Act
     const IniFile file(path, ParseOptions{.allow_inline_comments = true});
 
     // Assert
-    EXPECT_THAT(file.get_value<std::string>("", "a"),
-                Optional(std::string("b")));
+    EXPECT_THAT(file.get_value<std::string>("s", "a"), Optional(std::string("b")));
 }
 
 TEST_F(IniFileTest, LoadShouldApplyParseOptionsWhenOptionsAreSetBeforeLoad) {
     // Arrange
-    const auto path = directory_.WriteFile("inline.ini", "a=b ; comment\n");
+    const auto path =
+        directory_.WriteFile("inline.ini", "[s]\na=b ; comment\n");
     IniFile file;
     file.set_parse_options(ParseOptions{.allow_inline_comments = true});
     file.load(path);
 
     // Act
-    const auto value = file.get_value<std::string>("", "a");
+    const auto value = file.get_value<std::string>("s", "a");
 
     // Assert
     EXPECT_THAT(value, Optional(std::string("b")));
@@ -205,7 +207,7 @@ TEST_F(IniFileTest, LoadShouldReadLongSectionAndParameterNames) {
 TEST_F(IniFileTest,
        GetParseIssuesShouldReturnSkippedLinesWhenFileHasBrokenLines) {
     // Arrange
-    const auto path = directory_.WriteFile("broken.ini", "a=1\nbroken\n");
+    const auto path = directory_.WriteFile("broken.ini", "[s]\na=1\nbroken\n");
     IniFile file;
     file.load(path);
 
@@ -213,7 +215,7 @@ TEST_F(IniFileTest,
     const auto& issues = file.get_parse_issues();
 
     // Assert
-    EXPECT_THAT(issues, ElementsAre(ParseIssue{2, "missing '=' in parameter"}));
+    EXPECT_THAT(issues, ElementsAre(ParseIssue{3, "missing '=' in parameter"}));
 }
 
 TEST_F(IniFileTest, GetParseIssuesShouldBeEmptyWhenFileIsValid) {
@@ -232,7 +234,7 @@ TEST_F(IniFileTest, GetParseIssuesShouldBeEmptyWhenFileIsValid) {
 TEST_F(IniFileTest, ReloadShouldPickUpChangesWhenFileWasModified) {
     // Arrange
     IniFile file = LoadSample();
-    directory_.WriteFile("sample.ini", "new_param = new_value\n");
+    directory_.WriteFile("sample.ini", "[globals]\nnew_param = new_value\n");
 
     // Act
     const bool reloaded = file.reload();
@@ -244,11 +246,11 @@ TEST_F(IniFileTest, ReloadShouldPickUpChangesWhenFileWasModified) {
 TEST_F(IniFileTest, ReloadShouldReplaceContentWhenFileWasModified) {
     // Arrange
     IniFile file = LoadSample();
-    directory_.WriteFile("sample.ini", "new_param = new_value\n");
+    directory_.WriteFile("sample.ini", "[globals]\nnew_param = new_value\n");
     file.reload();
 
     // Act
-    const bool has_new_parameter = file.has_parameter("", "new_param");
+    const bool has_new_parameter = file.has_parameter("globals", "new_param");
 
     // Assert
     EXPECT_TRUE(has_new_parameter);
@@ -373,8 +375,8 @@ TEST_F(IniFileTest, GetSectionsShouldReturnAllSectionNames) {
     const auto sections = file.get_sections();
 
     // Assert
-    EXPECT_THAT(sections,
-                ElementsAre("section1", "section1.subsection", "section2"));
+    EXPECT_THAT(sections, ElementsAre("globals", "section1", "section1.subsection",
+                                     "section2"));
 }
 
 TEST_F(IniFileTest,
@@ -383,7 +385,7 @@ TEST_F(IniFileTest,
     const IniFile file = LoadSample();
 
     // Act
-    const bool has_parameter = file.has_parameter("", "global.param2");
+    const bool has_parameter = file.has_parameter("globals", "global.param2");
 
     // Assert
     EXPECT_TRUE(has_parameter);
@@ -426,13 +428,14 @@ TEST_F(IniFileTest, GetParametersShouldReturnNamesOfSectionParameters) {
 TEST_F(IniFileTest,
        GetParametersShouldReturnNamesOutsideSectionsWhenSectionIsOmitted) {
     // Arrange
-    const IniFile file = LoadSample();
+    IniFile file;
+    file.set_value("", "g", "1");
 
     // Act
     const auto names = file.get_parameters();
 
     // Assert
-    EXPECT_THAT(names, ElementsAre("global.param2", "global_param1"));
+    EXPECT_THAT(names, ElementsAre("g"));
 }
 
 TEST_F(IniFileTest, GetSectionParametersShouldReturnNamesWithValues) {
@@ -467,7 +470,7 @@ TEST_F(IniFileTest, GetValueShouldReturnStringWhenParameterIsOutsideSections) {
     const IniFile file = LoadSample();
 
     // Act
-    const auto value = file.get_value<std::string>("", "global_param1");
+    const auto value = file.get_value<std::string>("globals", "global_param1");
 
     // Assert
     EXPECT_THAT(value, Optional(std::string("global_value1")));
@@ -479,7 +482,7 @@ TEST_F(IniFileTest,
     const IniFile file = LoadSample();
 
     // Act
-    const auto value = file.get_value<int>("", "global.param2");
+    const auto value = file.get_value<int>("globals", "global.param2");
 
     // Assert
     EXPECT_THAT(value, Optional(42));

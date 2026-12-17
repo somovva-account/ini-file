@@ -1,0 +1,31 @@
+The ini-file License
+
+Copyright (c) 2025-2026 Vladislav Somov <somovva@gmail.com>
+
+Vladislav Somov is the author and copyright holder of the ini_file library
+(the "Software").
+
+Permission is hereby granted, free of charge, to any person or organization
+receiving a copy of the Software or its documentation, to use, reproduce,
+display, perform, distribute, and transmit the Software, to adapt it, and to
+allow others to do the same, for any purpose, commercial or non-commercial,
+subject to the following conditions:
+
+  1. Every source distribution of the Software, whether complete, partial, or
+     modified, must include this copyright notice and this permission notice
+     in a form that a recipient can reasonably discover.
+
+  2. If you distribute modified source, you must make it clear that your copy
+     differs from the Software as originally published by the author.
+
+Binary or object forms produced only by compiling or linking source of the
+Software need not reproduce these notices, unless the same distribution also
+includes source code that a recipient could build from.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL
+VLADISLAV SOMOV OR ANYONE ELSE INVOLVED IN SUPPLYING THE SOFTWARE BE LIABLE
+FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE
+OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

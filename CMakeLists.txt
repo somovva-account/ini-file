@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.0)
-project(ini_file VERSION 2.0.0 LANGUAGES CXX)
+project(ini_file VERSION 1.0.0 LANGUAGES CXX)
 
 option(INI_FILE_BUILD_TESTS "Build unit tests" ON)
 
