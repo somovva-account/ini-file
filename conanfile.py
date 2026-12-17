@@ -7,7 +7,7 @@ class IniFileRecipe(ConanFile):
     name = "ini_file"
     version = "1.0.0"
     package_type = "header-library"
-    license = "LicenseRef-ini-file"
+    license = "MIT AND LicenseRef-ini-file"
 
     author = "Vladislav Somov somovva@gmail.com"
     description = "A modern C++20 header-only INI file library"

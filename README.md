@@ -4,7 +4,9 @@
 Windows API (`GetPrivateProfileString` / `WritePrivateProfileString`). Зависимостей
 нет (GoogleTest нужен только тестам).
 
-Автор и правообладатель — Vladislav Somov. Лицензия: [LICENSE](LICENSE).
+Автор и правообладатель — Vladislav Somov. Лицензии: [LICENSE](LICENSE)
+(ini-file License) и [LICENSE-MIT](LICENSE-MIT) (MIT) — на выбор; для Conan Center
+указана MIT.
 
 ```cpp
 #include "ini_file/ini_file.h"
